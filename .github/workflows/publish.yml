@@ -6,7 +6,7 @@ on:
       recipe:
         description: Recipe to build
         type: choice
-        options: [electricity, har, kws, resnet8, vww]
+        options: [electricity, har, kws, resnet8, vww, wake_vision]
         default: electricity
       publish:
         description: Upload validated artifacts to HF
@@ -47,7 +47,7 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m venv .venv
-          .venv/bin/pip install -c requirements-build.txt tigris-ml onnxruntime pytest tflite tflite-micro pillow
+          .venv/bin/pip install -c requirements-build.txt tigris-ml onnxruntime pytest ruff tflite tflite-micro pillow pyarrow
           mkdir -p .build
       - name: Check publisher
         run: |
@@ -64,6 +64,7 @@ jobs:
             .build/*.tflite
             .build/*.onnx
             .build/*.jpg
+            .build/*.parquet
           key: recipe-data-${{ hashFiles('recipes/*.py') }}
           restore-keys: recipe-data-
       - name: Build and evaluate
@@ -82,6 +83,7 @@ jobs:
             .build/*.tflite
             .build/*.onnx
             .build/*.jpg
+            .build/*.parquet
           key: recipe-data-${{ hashFiles('recipes/*.py') }}
       - name: Prepare catalog update
         if: ${{ !inputs.publish }}
@@ -144,7 +146,7 @@ jobs:
           python -m venv .venv
           # Compiler and runtime release as a pair, so the runtime under test is
           # validated with the code generator released alongside it.
-          .venv/bin/pip install -c requirements-build.txt "tigris-ml==$RUNTIME" onnxruntime pytest tflite tflite-micro pillow
+          .venv/bin/pip install -c requirements-build.txt "tigris-ml==$RUNTIME" onnxruntime pytest tflite tflite-micro pillow pyarrow
       - name: Check publisher
         run: .venv/bin/python -m pytest tests -q
       - name: Restore pinned downloads
@@ -158,6 +160,7 @@ jobs:
             .build/*.tflite
             .build/*.onnx
             .build/*.jpg
+            .build/*.parquet
           key: recipe-data-${{ hashFiles('recipes/*.py') }}
           restore-keys: recipe-data-
       - name: Validate published artifacts on the runtime release
@@ -175,6 +178,7 @@ jobs:
             .build/*.tflite
             .build/*.onnx
             .build/*.jpg
+            .build/*.parquet
           key: recipe-data-${{ hashFiles('recipes/*.py') }}
       - uses: actions/upload-artifact@v4
         with:

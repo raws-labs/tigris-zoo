@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from tigris.zoo import digest
@@ -30,3 +31,14 @@ def test_fetch_names_every_failed_source(tmp_path):
     with pytest.raises(ValueError, match="missing.bin.*\n.*other.bin: download checksum mismatch"):
         common.fetch(missing, tmp_path / "data" / "file.bin", "0" * 64, (other.as_uri(),))
     assert not (tmp_path / "data" / "file.part").exists()
+
+
+def test_wake_vision_resize_matches_tensorflow_bilinear():
+    spec = importlib.util.spec_from_file_location("wake_vision", ROOT / "recipes" / "wake_vision.py")
+    wake_vision = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(wake_vision)
+    # Expected values from tf.cast(tf.image.resize(image, (3, 3), "bilinear"), tf.uint8).
+    up = np.array([[0, 255], [100, 7]], dtype=np.uint8)[..., None]
+    assert wake_vision.resize(up, 3)[..., 0].tolist() == [[0, 127, 255], [50, 90, 131], [100, 53, 7]]
+    down = (np.arange(25) * 37 % 256).astype(np.uint8).reshape(5, 5, 1)
+    assert wake_vision.resize(down, 3)[..., 0].tolist() == [[74, 50, 111], [126, 188, 79], [121, 69, 131]]

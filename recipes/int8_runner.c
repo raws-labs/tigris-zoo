@@ -14,7 +14,7 @@
 #endif
 
 /* Runs a plan with one int8 input and one int8 output over a batch of samples. */
-#define MAX_INPUT_BYTES 65536u
+#define MAX_INPUT_BYTES 262144u
 #define SLOW_BYTES 262144u
 
 static int8_t input[MAX_INPUT_BYTES];
