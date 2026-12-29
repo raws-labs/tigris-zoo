@@ -1,4 +1,4 @@
-"""Checkouts, pinned downloads, the int8 runner and TFLite Micro references for the int8 recipes."""
+"""Checkouts, the pinned compiler, downloads, the int8 runner and TFLite Micro references."""
 
 from pathlib import Path
 import shutil
@@ -31,6 +31,16 @@ def checkout(path, repository, revision):
     if run(["git", "-C", path, "status", "--porcelain"]).strip():
         raise ValueError("source checkout must be clean")
     return path.resolve()
+
+
+def compiler_python(source, output):
+    """Install a compiler checkout with its own dependencies into a new environment
+    under the build directory. Returns that environment's interpreter."""
+    environment = output / "compiler"
+    run([sys.executable, "-m", "venv", environment])
+    python = environment / "bin/python"
+    run([python, "-m", "pip", "install", "--quiet", "-c", ROOT / "requirements-build.txt", source])
+    return python
 
 
 def fetch(url, path, sha, mirrors=()):
@@ -74,13 +84,13 @@ def recipe_commit():
         return None
 
 
-def runner(runtime, output, plan, generated, env=None):
+def runner(runtime, output, plan, generated, python=sys.executable):
     """Build the runtime library and the int8 runner linked with the plan's generated core."""
     run(["cmake", "-S", runtime, "-B", output / "runtime", "-DCMAKE_BUILD_TYPE=Release"])
     run(["cmake", "--build", output / "runtime", "--target", "tigris_runtime", "--parallel", "8"])
     generated.mkdir()
-    run([sys.executable, "-c", "from tigris.cli import main; main()", "codegen",
-         plan, "--format", "core", "-o", generated / "model.c"], env=env)
+    run([python, "-c", "from tigris.cli import main; main()", "codegen",
+         plan, "--format", "core", "-o", generated / "model.c"])
     executable = generated / "run"
     run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", runtime / "include",
          "-I", generated, ROOT / "recipes/int8_runner.c", generated / "model.c",
