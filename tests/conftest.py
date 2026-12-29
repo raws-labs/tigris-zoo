@@ -24,7 +24,7 @@ def build(tmp_path):
     model.ir_version = 8
     source = tmp_path / "example.onnx"
     onnx.save(model, source)
-    result = CliRunner().invoke(cli, ["compile", str(source), "--xip", "-m", "1K", "-o", str(directory / "model.tgrs")])
+    result = CliRunner().invoke(cli, ["compile", str(source), "-m", "1K", "-o", str(directory / "model.tgrs")])
     assert result.exit_code == 0, result.output
     # The compiler emits the oldest schema that holds the plan, not always SCHEMA_VERSION.
     schema = read_binary_plan((directory / "model.tgrs").read_bytes())["version"]
