@@ -135,7 +135,7 @@ def build(args):
     directory = output / f"{BUDGET // 1024}k"
     directory.mkdir()
     run([sys.executable, "-c", "from tigris.cli import main; main()", "compile",
-         output / "model.onnx", "-m", str(BUDGET), "-o", directory / "model.tgrs"], env=env)
+         output / "model.onnx", "-m", f"{BUDGET}+8M", "-o", directory / "model.tgrs"], env=env)
     plan = read_binary_plan((directory / "model.tgrs").read_bytes())
     if plan["version"] != 9 or plan["budget"] != BUDGET:
         raise ValueError("unexpected compiled plan contract")
