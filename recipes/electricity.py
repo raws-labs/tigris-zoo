@@ -21,30 +21,13 @@ from onnx import TensorProto, helper, numpy_helper
 from tigris.emitters.binary.reader import read_binary_plan
 from tigris.zoo import digest
 
-ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from int8_common import ROOT, checkout, compiler_python, run  # noqa: E402
+
 COMPILER = "372676d99d76069ae8c66ee93681e0be322f84bf"
 RUNTIME = "a94952951924980eecfc1bb63ac49bd0c2c9d722"
 DATASET = "https://archive.ics.uci.edu/static/public/235/individual+household+electric+power+consumption.zip"
 DATASET_SHA = "9f84b46ade8a2d8e1286ec4b2b6c2987a45a755c59f263be3b3b3d10dfbda3ff"
-
-
-def run(args, **kwargs):
-    result = subprocess.run([str(arg) for arg in args], text=True, capture_output=True, **kwargs)
-    if result.returncode:
-        raise ValueError(f"command failed ({result.returncode}): {args[0]}\n{result.stdout}\n{result.stderr}")
-    return result.stdout
-
-
-def checkout(path, repository, revision):
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        run(["git", "clone", "--no-checkout", repository, path])
-        run(["git", "-C", path, "checkout", "--detach", revision])
-    if run(["git", "-C", path, "rev-parse", "HEAD"]).strip() != revision:
-        raise ValueError(f"source checkout must be at {revision}")
-    if run(["git", "-C", path, "status", "--porcelain"]).strip():
-        raise ValueError("source checkout must be clean")
-    return path.resolve()
 
 
 def hourly_values(archive):
@@ -151,13 +134,13 @@ def references(output, test, metrics):
     return inputs, outputs
 
 
-def runner(runtime, output, plan, generated, env=None):
+def runner(runtime, output, plan, generated, python=sys.executable):
     """Build the runtime library and a runner linked with the plan's generated core."""
     run(["cmake", "-S", runtime, "-B", output / "runtime", "-DCMAKE_BUILD_TYPE=Release"])
     run(["cmake", "--build", output / "runtime", "--target", "tigris_runtime", "--parallel", "8"])
     generated.mkdir()
-    run([sys.executable, "-c", "from tigris.cli import main; main()", "codegen",
-         plan, "--format", "core", "-o", generated / "model.c"], env=env)
+    run([python, "-c", "from tigris.cli import main; main()", "codegen",
+         plan, "--format", "core", "-o", generated / "model.c"])
     executable = generated / "run"
     run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", runtime / "include",
          "-I", generated, ROOT / "recipes/electricity_runner.c", generated / "model.c",
@@ -234,6 +217,7 @@ def build(args):
         raise ValueError("trained model does not improve on both persistence baselines")
     recipe_hash = digest(Path(__file__))
     runner_hash = digest(ROOT / "recipes/electricity_runner.c")
+    common_hash = digest(ROOT / "recipes/int8_common.py")
     requirements_hash = digest(ROOT / "requirements-build.txt")
     try:
         recipe_commit = run(["git", "rev-parse", "HEAD"], cwd=ROOT).strip()
@@ -241,16 +225,16 @@ def build(args):
             recipe_commit = None
     except ValueError:
         recipe_commit = None
-    env = dict(os.environ, PYTHONPATH=str(compiler / "src"))
+    python = compiler_python(compiler, output)
     budget = 1024
     directory = output / f"{budget // 1024}k"
     directory.mkdir()
-    run([sys.executable, "-c", "from tigris.cli import main; main()", "compile",
-         output / "model.onnx", "-m", f"{budget}+8M", "-o", directory / "model.tgrs"], env=env)
+    run([python, "-c", "from tigris.cli import main; main()", "compile",
+         output / "model.onnx", "-m", f"{budget}+8M", "-o", directory / "model.tgrs"])
     plan = read_binary_plan((directory / "model.tgrs").read_bytes())
     if plan["version"] != 7 or plan["budget"] != budget:
         raise ValueError("unexpected compiled plan contract")
-    executable = runner(runtime, output, directory / "model.tgrs", output / f"codegen-{budget}", env=env)
+    executable = runner(runtime, output, directory / "model.tgrs", output / f"codegen-{budget}", python)
     evaluation = runtime_gates(executable, directory / "model.tgrs", inputs, references_out, test, metrics,
                                {"fast_bytes": budget}, output)
     inputs[0].tofile(directory / "example-input.bin")
@@ -296,7 +280,7 @@ def build(args):
         "No upper compatibility bound is known. Current constraints and validation\n"
         "history are preserved in download.json when this artifact is downloaded.\n"
     )
-    build_hash = hashlib.sha256((recipe_hash + runner_hash + requirements_hash + digest(directory / "model.tgrs") + COMPILER + RUNTIME).encode()).hexdigest()[:16]
+    build_hash = hashlib.sha256((recipe_hash + common_hash + runner_hash + requirements_hash + digest(directory / "model.tgrs") + COMPILER + RUNTIME).encode()).hexdigest()[:16]
     metadata = {
         "format_version": 1, "id": f"electricity-hourly-f32-s7-{budget // 1024}k-{build_hash}",
         "model": "electricity-hourly", "category": "time-series-forecasting", "schema": 7,
@@ -311,7 +295,8 @@ def build(args):
         "source": {"dataset": DATASET, "dataset_sha256": DATASET_SHA,
                    "onnx_sha256": digest(output / "model.onnx"), "recipe": "recipes/electricity.py",
                    "recipe_sha256": recipe_hash, "recipe_commit": recipe_commit,
-                   "recipe_files": {"recipes/electricity_runner.c": runner_hash,
+                   "recipe_files": {"recipes/int8_common.py": common_hash,
+                                    "recipes/electricity_runner.c": runner_hash,
                                     "requirements-build.txt": requirements_hash},
                    "numpy": np.__version__, "onnx": onnx.__version__, "onnxruntime": ort.__version__},
         "evaluation": evaluation,

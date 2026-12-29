@@ -14,8 +14,8 @@ from tigris.emitters.binary.reader import read_binary_plan
 from tigris.zoo import digest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from int8_common import (ROOT, checkout, example_image, fetch, micro_version, recipe_commit, run,  # noqa: E402
-                         runner, slow_arena_gate)
+from int8_common import (ROOT, checkout, compiler_python, example_image, fetch, micro_version,  # noqa: E402
+                         recipe_commit, run, runner, slow_arena_gate)
 
 COMPILER = "cd24e7ab8670794cee7d2d4dd8d3f558a9f45cf6"
 COMPILER_VERSION = "0.15.2"
@@ -156,14 +156,14 @@ def runtime_gates(executable, plan, images, reference, labels, metrics, fast_byt
     return evaluation
 
 
-def example_gate(runtime, plan, directory, workdir, env=None):
+def example_gate(runtime, plan, directory, workdir, python=sys.executable):
     """`tigris run` on the declared uint8 interface, with the host library built from
     the runtime checkout under test, reproduces the example output."""
     run(["cmake", "-S", runtime, "-B", workdir / "host", "-DCMAKE_BUILD_TYPE=Release", "-DTIGRIS_BUILD_HOST=ON"])
     run(["cmake", "--build", workdir / "host", "--target", "tigris_host", "--parallel", "8"])
     library = next((workdir / "host").rglob("libtigris_host.so"))
-    env = dict(env or os.environ, TIGRIS_HOST_LIBRARY=str(library))
-    run([sys.executable, "-c", "from tigris.cli import main; main()", "run", plan,
+    env = dict(os.environ, TIGRIS_HOST_LIBRARY=str(library))
+    run([python, "-c", "from tigris.cli import main; main()", "run", plan,
          "--input", directory / "example-input.bin", "--output", workdir / "example-run.bin"], env=env)
     if (workdir / "example-run.bin").read_bytes() != (directory / "example-output.bin").read_bytes():
         raise ValueError("tigris run does not reproduce the example output")
@@ -238,19 +238,19 @@ def build(args):
     recipe_files = {name: digest(ROOT / name) for name in
                     ("recipes/int8_common.py", "recipes/int8_runner.c", "requirements-build.txt")}
     recipe_hash = digest(Path(__file__))
-    env = dict(os.environ, PYTHONPATH=str(compiler / "src"))
+    python = compiler_python(compiler, output)
     directory = output / f"{BUDGET // 1024}k"
     directory.mkdir()
-    run([sys.executable, "-c", "from tigris.cli import main; main()", "compile",
-         tflite_path, "-m", f"{BUDGET}+8M", "-o", directory / "model.tgrs"], env=env)
+    run([python, "-c", "from tigris.cli import main; main()", "compile",
+         tflite_path, "-m", f"{BUDGET}+8M", "-o", directory / "model.tgrs"])
     stages = check_plan(directory / "model.tgrs", BUDGET)
-    executable = runner(runtime, output, directory / "model.tgrs", output / "codegen", env=env)
+    executable = runner(runtime, output, directory / "model.tgrs", output / "codegen", python)
     evaluation = runtime_gates(executable, directory / "model.tgrs", images, reference, labels, metrics,
                                BUDGET, output)
     evaluation["stages"] = stages
     example.reshape(INPUT_SHAPE).tofile(directory / "example-input.bin")
     example_scores.tofile(directory / "example-output.bin")
-    example_gate(runtime, directory / "model.tgrs", directory, output, env)
+    example_gate(runtime, directory / "model.tgrs", directory, output, python)
     Image.fromarray(example).save(directory / "example.png", optimize=False)
     (directory / "evaluation.json").write_text(json.dumps(evaluation, indent=2) + "\n")
     (directory / "license.txt").write_text(

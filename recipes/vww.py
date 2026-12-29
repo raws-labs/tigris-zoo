@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import io
 import json
-import os
 from pathlib import Path
 import sys
 import tarfile
@@ -17,8 +16,8 @@ from tigris.emitters.binary.reader import read_binary_plan
 from tigris.zoo import digest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from int8_common import (ROOT, checkout, example_image, fetch, image_references, micro_version,  # noqa: E402
-                         recipe_commit, run, runner, slow_arena_gate)
+from int8_common import (ROOT, checkout, compiler_python, example_image, fetch, image_references,  # noqa: E402
+                         micro_version, recipe_commit, run, runner, slow_arena_gate)
 from tflite_qdq import QUANTIZE_ROUNDING, convert, recorded_props  # noqa: E402
 
 COMPILER = "908b0fd0a8687f45e20594ba95977aa8695c26ff"
@@ -179,12 +178,12 @@ def build(args):
                     ("recipes/int8_common.py", "recipes/int8_runner.c", "recipes/tflite_qdq.py",
                      "requirements-build.txt")}
     recipe_hash = digest(Path(__file__))
-    env = dict(os.environ, PYTHONPATH=str(compiler / "src"))
+    python = compiler_python(compiler, output)
     for budget in BUDGETS:
         directory = output / f"{budget // 1024}k"
         directory.mkdir()
-        run([sys.executable, "-c", "from tigris.cli import main; main()", "compile",
-            output / "model.onnx", "-m", f"{budget}+8M", "-o", directory / "model.tgrs"], env=env)
+        run([python, "-c", "from tigris.cli import main; main()", "compile",
+            output / "model.onnx", "-m", f"{budget}+8M", "-o", directory / "model.tgrs"])
         plan = read_binary_plan((directory / "model.tgrs").read_bytes())
         if plan["version"] != 9 or plan["budget"] != budget:
             raise ValueError("unexpected compiled plan contract")
@@ -192,7 +191,7 @@ def build(args):
         if interface != [["input"], ["output"]]:
             raise ValueError(f"unexpected plan interface {interface}")
         stages = len(plan["stages"])
-        executable = runner(runtime, output, directory / "model.tgrs", output / f"codegen-{budget}", env=env)
+        executable = runner(runtime, output, directory / "model.tgrs", output / f"codegen-{budget}", python)
         evaluation = runtime_gates(executable, directory / "model.tgrs", images, reference, labels, metrics,
                                    budget, output)
         evaluation["stages"] = stages

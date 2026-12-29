@@ -17,7 +17,8 @@ from tigris.emitters.binary.reader import read_binary_plan
 from tigris.zoo import digest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from int8_common import ROOT, checkout, fetch, recipe_commit, run, runner, slow_arena_gate  # noqa: E402
+from int8_common import (ROOT, checkout, compiler_python, fetch, recipe_commit, run, runner,  # noqa: E402
+                         slow_arena_gate)
 from har_data import (CHANNELS, DATASET, DATASET_SHA, LABELS, baseline_accuracy, load,  # noqa: E402
                       normalization, normalize)
 
@@ -161,18 +162,18 @@ def build(args):
                     ("recipes/int8_common.py", "recipes/int8_runner.c", "recipes/har_data.py", "recipes/har_train.py",
                      "requirements-build.txt")}
     recipe_hash = digest(Path(__file__))
-    env = dict(os.environ, PYTHONPATH=str(compiler / "src"))
+    python = compiler_python(compiler, output)
     directory = output / f"{BUDGET // 1024}k"
     directory.mkdir()
-    run([sys.executable, "-c", "from tigris.cli import main; main()", "compile",
-         output / "model.onnx", "-m", f"{BUDGET}+8M", "-o", directory / "model.tgrs"], env=env)
+    run([python, "-c", "from tigris.cli import main; main()", "compile",
+         output / "model.onnx", "-m", f"{BUDGET}+8M", "-o", directory / "model.tgrs"])
     plan = read_binary_plan((directory / "model.tgrs").read_bytes())
     if plan["version"] != 9 or plan["budget"] != BUDGET:
         raise ValueError("unexpected compiled plan contract")
     interface = [[plan["tensors"][i]["name"] for i in plan[key]] for key in ("model_inputs", "model_outputs")]
     if interface != [["input"], ["output"]]:
         raise ValueError(f"unexpected plan interface {interface}")
-    executable = runner(runtime, output, directory / "model.tgrs", output / f"codegen-{BUDGET}", env=env)
+    executable = runner(runtime, output, directory / "model.tgrs", output / f"codegen-{BUDGET}", python)
     evaluation = runtime_gates(executable, directory / "model.tgrs", quantized, reference, labels, metrics,
                                BUDGET, output)
 

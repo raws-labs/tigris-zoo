@@ -33,6 +33,16 @@ def test_fetch_names_every_failed_source(tmp_path):
     assert not (tmp_path / "data" / "file.part").exists()
 
 
+def test_the_pinned_compiler_gets_its_own_dependencies(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "pinned.py").write_text("import rich\n")
+    (source / "pyproject.toml").write_text(
+        '[project]\nname = "pinned"\nversion = "1"\ndependencies = ["rich"]\n[tool.setuptools]\npy-modules = ["pinned"]\n')
+    python = common.compiler_python(source, tmp_path)
+    assert str(tmp_path) in common.run([python, "-c", "import pinned; print(pinned.__file__)"], cwd=tmp_path)
+
+
 def test_wake_vision_resize_matches_tensorflow_bilinear():
     spec = importlib.util.spec_from_file_location("wake_vision", ROOT / "recipes" / "wake_vision.py")
     wake_vision = importlib.util.module_from_spec(spec)
