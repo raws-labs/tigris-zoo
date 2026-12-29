@@ -242,7 +242,7 @@ def build(args):
     directory = output / f"{BUDGET // 1024}k"
     directory.mkdir()
     run([sys.executable, "-c", "from tigris.cli import main; main()", "compile",
-         tflite_path, "-m", str(BUDGET), "-o", directory / "model.tgrs"], env=env)
+         tflite_path, "-m", f"{BUDGET}+8M", "-o", directory / "model.tgrs"], env=env)
     stages = check_plan(directory / "model.tgrs", BUDGET)
     executable = runner(runtime, output, directory / "model.tgrs", output / "codegen", env=env)
     evaluation = runtime_gates(executable, directory / "model.tgrs", images, reference, labels, metrics,
