@@ -20,10 +20,10 @@ from int8_common import (ROOT, checkout, compiler_python, example_image, fetch, 
                          micro_version, recipe_commit, run, runner, slow_arena_gate)
 from tflite_qdq import QUANTIZE_ROUNDING, convert, recorded_props  # noqa: E402
 
-COMPILER = "908b0fd0a8687f45e20594ba95977aa8695c26ff"
-COMPILER_VERSION = "0.11.3"
-RUNTIME = "96ed57e1d9122db779f9e8d388a81098e0e8f27c"
-RUNTIME_VERSION = "0.11.3"
+COMPILER = "efb668964b53d1cfbd77fc04af8660fbf4ae828d"
+COMPILER_VERSION = "0.17.0"
+RUNTIME = "c33a5ec7b6b80ee8875eed1ea3c6d8a11f6b9d2d"
+RUNTIME_VERSION = "0.17.0"
 MODEL = ("https://raw.githubusercontent.com/mlcommons/tiny/4addd0fa08d216e20637637874e084895f289da4/"
          "benchmark/training/image_classification/trained_models/pretrainedResnet_quant.tflite")
 MODEL_SHA = "3c002613d1b2475eb51dd78dfb85a546c8ae658dee71cf6ade43b022fe205415"
@@ -136,7 +136,7 @@ def build(args):
     run([python, "-c", "from tigris.cli import main; main()", "compile",
          output / "model.onnx", "-m", f"{BUDGET}+8M", "-o", directory / "model.tgrs"])
     plan = read_binary_plan((directory / "model.tgrs").read_bytes())
-    if plan["version"] != 9 or plan["budget"] != BUDGET:
+    if plan["version"] != 12 or plan["budget"] != BUDGET:
         raise ValueError("unexpected compiled plan contract")
     interface = [[plan["tensors"][i]["name"] for i in plan[key]] for key in ("model_inputs", "model_outputs")]
     if interface != [["input"], ["output"]]:
@@ -183,26 +183,24 @@ def build(args):
         "example-output.bin the TFLite Micro scores dequantized to float32, which\n"
         f"`tigris run` reproduces exactly. The model predicts {predicted} for it.\n\n"
         f"The plan uses int8 reference kernels with weights read in place from flash.\n"
-        f"The {BUDGET // 1024} KiB fast arena holds all activations; the "
-        f"{evaluation['measured_slow_bytes']}-byte slow arena holds\n"
-        "the model input and output. Smaller fast budgets tile the model but move\n"
-        "48 KiB of activations into the slow arena, more RAM in total, so only this\n"
+        f"The {BUDGET // 1024} KiB fast arena holds everything, the model input and output included;\n"
+        "the plan needs no slow arena. Smaller fast budgets tile the model and add a\n"
+        "slow arena of 48 KiB, more RAM in total, so only this\n"
         "variant is built. Arena requirements exclude stack, runtime structures,\n"
         f"and executor workspace. Tested on the host with runtime {RUNTIME_VERSION}; no\n"
-        "hardware latency measurements are claimed. Runtime 0.11.1 or newer is\n"
-        "required: older runtimes refuse the plan's average-pool rounding attribute.\n"
+        "hardware latency measurements are claimed. Runtime 0.14.0 or newer is\n"
+        "required: older runtimes refuse schema 12 plans.\n"
         "Current constraints and validation history are preserved in download.json\n"
         "when this artifact is downloaded.\n"
     )
     build_hash = hashlib.sha256((recipe_hash + "".join(recipe_files.values()) + digest(directory / "model.tgrs")
                                  + COMPILER + RUNTIME).encode()).hexdigest()[:16]
     metadata = {
-        "format_version": 1, "id": f"resnet8-s8-s9-{BUDGET // 1024}k-{build_hash}",
-        "model": "resnet8", "category": "image-classification", "schema": 9,
+        "format_version": 1, "id": f"resnet8-s8-s12-{BUDGET // 1024}k-{build_hash}",
+        "model": "resnet8", "category": "image-classification", "schema": 12,
         "quantization": "int8", "backends": ["reference"],
-        "runtime": {"min": "0.11.1", "max": None},
-        "compatibility_note": ("Schema 9 int8 plan with the average-pool rounding attribute, which runtimes "
-                               "before 0.11.1 refuse; no known upper cutoff."),
+        "runtime": {"min": "0.14.0", "max": None},
+        "compatibility_note": "Schema 12 int8 plan, which runtimes before 0.14.0 refuse; no known upper cutoff.",
         "memory": {"fast_bytes": BUDGET, "slow_bytes": evaluation["measured_slow_bytes"],
                    "flash_bytes": (directory / "model.tgrs").stat().st_size},
         "inputs": [{"name": "input", "shape": INPUT_SHAPE, "dtype": "float32"}],

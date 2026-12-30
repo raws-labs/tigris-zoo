@@ -22,10 +22,10 @@ from int8_common import (ROOT, checkout, compiler_python, fetch, recipe_commit, 
                          slow_arena_gate)
 from tflite_qdq import QUANTIZE_ROUNDING, convert, recorded_props  # noqa: E402
 
-COMPILER = "908b0fd0a8687f45e20594ba95977aa8695c26ff"
-COMPILER_VERSION = "0.11.3"
-RUNTIME = "96ed57e1d9122db779f9e8d388a81098e0e8f27c"
-RUNTIME_VERSION = "0.11.3"
+COMPILER = "efb668964b53d1cfbd77fc04af8660fbf4ae828d"
+COMPILER_VERSION = "0.17.0"
+RUNTIME = "c33a5ec7b6b80ee8875eed1ea3c6d8a11f6b9d2d"
+RUNTIME_VERSION = "0.17.0"
 MODEL = ("https://raw.githubusercontent.com/mlcommons/tiny/4addd0fa08d216e20637637874e084895f289da4/"
          "benchmark/training/keyword_spotting/trained_models/kws_ref_model.tflite")
 MODEL_SHA = "aeea436800704fce17b17292e4412630ad856e9d777c044c64ef748a880bd0ae"
@@ -202,7 +202,7 @@ def build(args):
     run([python, "-c", "from tigris.cli import main; main()", "compile",
          output / "model.onnx", "-m", f"{BUDGET}+8M", "-o", directory / "model.tgrs"])
     plan = read_binary_plan((directory / "model.tgrs").read_bytes())
-    if plan["version"] != 9 or plan["budget"] != BUDGET:
+    if plan["version"] != 12 or plan["budget"] != BUDGET:
         raise ValueError("unexpected compiled plan contract")
     interface = [[plan["tensors"][i]["name"] for i in plan[key]] for key in ("model_inputs", "model_outputs")]
     if interface != [["input"], ["output"]]:
@@ -249,26 +249,24 @@ def build(args):
         "features and example-output.bin the TFLite Micro scores dequantized to\n"
         "float32; `tigris run` reproduces them exactly.\n\n"
         f"The plan uses int8 reference kernels with weights read in place from flash.\n"
-        f"The {BUDGET // 1024} KiB fast arena holds all activations; the "
-        f"{evaluation['measured_slow_bytes']}-byte slow arena holds\n"
-        "the model input and output. Smaller fast budgets tile the model but move\n"
-        "16000 bytes of activations into the slow arena, more RAM in total, so only\n"
-        "this variant is built. Arena requirements exclude stack, runtime\n"
+        f"The {BUDGET // 1024} KiB fast arena holds everything, the model input and output included;\n"
+        "the plan needs no slow arena. Smaller fast budgets tile the model and add a\n"
+        "slow arena of 16000 bytes, more RAM in total, so only this variant is\n"
+        "built. Arena requirements exclude stack, runtime\n"
         "structures, and executor workspace. Tested on the host with runtime\n"
-        f"{RUNTIME_VERSION}; no hardware latency measurements are claimed. Runtime 0.11.1\n"
-        "or newer is required: older runtimes refuse the plan's average-pool rounding\n"
-        "attribute. Current constraints and validation history are preserved in\n"
+        f"{RUNTIME_VERSION}; no hardware latency measurements are claimed. Runtime 0.14.0\n"
+        "or newer is required: older runtimes refuse schema 12 plans. Current\n"
+        "constraints and validation history are preserved in\n"
         "download.json when this artifact is downloaded.\n"
     )
     build_hash = hashlib.sha256((recipe_hash + "".join(recipe_files.values()) + digest(directory / "model.tgrs")
                                  + COMPILER + RUNTIME).encode()).hexdigest()[:16]
     metadata = {
-        "format_version": 1, "id": f"kws-ds-cnn-s8-s9-{BUDGET // 1024}k-{build_hash}",
-        "model": "kws-ds-cnn", "category": "keyword-spotting", "schema": 9,
+        "format_version": 1, "id": f"kws-ds-cnn-s8-s12-{BUDGET // 1024}k-{build_hash}",
+        "model": "kws-ds-cnn", "category": "keyword-spotting", "schema": 12,
         "quantization": "int8", "backends": ["reference"],
-        "runtime": {"min": "0.11.1", "max": None},
-        "compatibility_note": ("Schema 9 int8 plan with the average-pool rounding attribute, which runtimes "
-                               "before 0.11.1 refuse; no known upper cutoff."),
+        "runtime": {"min": "0.14.0", "max": None},
+        "compatibility_note": "Schema 12 int8 plan, which runtimes before 0.14.0 refuse; no known upper cutoff.",
         "memory": {"fast_bytes": BUDGET, "slow_bytes": evaluation["measured_slow_bytes"],
                    "flash_bytes": (directory / "model.tgrs").stat().st_size},
         "inputs": [{"name": "input", "shape": INPUT_SHAPE, "dtype": "float32"}],
