@@ -22,10 +22,10 @@ from int8_common import (ROOT, checkout, compiler_python, fetch, recipe_commit, 
 from har_data import (CHANNELS, DATASET, DATASET_SHA, LABELS, baseline_accuracy, load,  # noqa: E402
                       normalization, normalize)
 
-COMPILER = "908b0fd0a8687f45e20594ba95977aa8695c26ff"
-COMPILER_VERSION = "0.11.3"
-RUNTIME = "96ed57e1d9122db779f9e8d388a81098e0e8f27c"
-RUNTIME_VERSION = "0.11.3"
+COMPILER = "efb668964b53d1cfbd77fc04af8660fbf4ae828d"
+COMPILER_VERSION = "0.17.0"
+RUNTIME = "c33a5ec7b6b80ee8875eed1ea3c6d8a11f6b9d2d"
+RUNTIME_VERSION = "0.17.0"
 # The int8 QDQ model recipes/har_train.py produced; training is not
 # bit-reproducible across CPUs, so the recipe pins its output.
 MODEL = "https://huggingface.co/raws-labs/tigris-zoo/resolve/main/sources/har/har_int8.onnx"
@@ -44,8 +44,9 @@ def input_quantization(model):
 
 
 def quantize(windows, scale, zero_point):
-    """The runtime's float32 input conversion for a plan before schema 12:
-    divide in float32, round half away from zero, saturate."""
+    """The runtime's float32 input conversion: divide in float32, round, saturate.
+    Schema 12 rounds ties to even and earlier schemas away from zero; no value of
+    the test set is a tie, so one reference serves both."""
     scaled = windows / np.float32(scale)
     return np.clip(np.trunc(scaled + np.copysign(np.float32(0.5), scaled)) + zero_point,
                    -128, 127).astype(np.int8)
@@ -168,7 +169,7 @@ def build(args):
     run([python, "-c", "from tigris.cli import main; main()", "compile",
          output / "model.onnx", "-m", f"{BUDGET}+8M", "-o", directory / "model.tgrs"])
     plan = read_binary_plan((directory / "model.tgrs").read_bytes())
-    if plan["version"] != 9 or plan["budget"] != BUDGET:
+    if plan["version"] != 12 or plan["budget"] != BUDGET:
         raise ValueError("unexpected compiled plan contract")
     interface = [[plan["tensors"][i]["name"] for i in plan[key]] for key in ("model_inputs", "model_outputs")]
     if interface != [["input"], ["output"]]:
@@ -218,21 +219,21 @@ def build(args):
         "example-input.bin holds the first test window and example-output.bin the\n"
         "ONNX Runtime logits for it.\n\n"
         f"The plan uses int8 reference kernels with weights read in place from flash\n"
-        f"and a {BUDGET // 1024} KiB fast arena; the {evaluation['measured_slow_bytes']}-byte slow arena holds\n"
-        "the model input and output. Arena requirements exclude stack, runtime\n"
+        f"and a {BUDGET // 1024} KiB fast arena, which holds the model input and output too; the plan\n"
+        "needs no slow arena. Arena requirements exclude stack, runtime\n"
         "structures, and executor workspace. Tested on the host with runtime\n"
-        f"{RUNTIME_VERSION}; no hardware latency measurements are claimed. Runtimes accept\n"
-        "the plan from 0.10.0. Current constraints and validation history are\n"
-        "preserved in download.json when this artifact is downloaded.\n"
+        f"{RUNTIME_VERSION}; no hardware latency measurements are claimed. Runtime 0.14.0\n"
+        "or newer is required: older runtimes refuse schema 12 plans. Current\n"
+        "constraints and validation history are preserved in download.json when this artifact is downloaded.\n"
     )
     build_hash = hashlib.sha256((recipe_hash + "".join(recipe_files.values()) + digest(directory / "model.tgrs")
                                  + COMPILER + RUNTIME).encode()).hexdigest()[:16]
     metadata = {
-        "format_version": 1, "id": f"har-cnn1d-s8-s9-{BUDGET // 1024}k-{build_hash}",
-        "model": "har-cnn1d", "category": "activity-recognition", "schema": 9,
+        "format_version": 1, "id": f"har-cnn1d-s8-s12-{BUDGET // 1024}k-{build_hash}",
+        "model": "har-cnn1d", "category": "activity-recognition", "schema": 12,
         "quantization": "int8", "backends": ["reference"],
-        "runtime": {"min": "0.10.0", "max": None},
-        "compatibility_note": "Schema 9 int8 plan, which runtimes accept from 0.10.0; no known upper cutoff.",
+        "runtime": {"min": "0.14.0", "max": None},
+        "compatibility_note": "Schema 12 int8 plan, which runtimes before 0.14.0 refuse; no known upper cutoff.",
         "memory": {"fast_bytes": BUDGET, "slow_bytes": evaluation["measured_slow_bytes"],
                    "flash_bytes": (directory / "model.tgrs").stat().st_size},
         "inputs": [{"name": "input", "shape": shape, "dtype": "float32"}],

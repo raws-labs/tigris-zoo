@@ -20,10 +20,10 @@ from int8_common import (ROOT, checkout, compiler_python, example_image, fetch, 
                          micro_version, recipe_commit, run, runner, slow_arena_gate)
 from tflite_qdq import QUANTIZE_ROUNDING, convert, recorded_props  # noqa: E402
 
-COMPILER = "908b0fd0a8687f45e20594ba95977aa8695c26ff"
-COMPILER_VERSION = "0.11.3"
-RUNTIME = "96ed57e1d9122db779f9e8d388a81098e0e8f27c"
-RUNTIME_VERSION = "0.11.3"
+COMPILER = "efb668964b53d1cfbd77fc04af8660fbf4ae828d"
+COMPILER_VERSION = "0.17.0"
+RUNTIME = "c33a5ec7b6b80ee8875eed1ea3c6d8a11f6b9d2d"
+RUNTIME_VERSION = "0.17.0"
 MODEL = ("https://raw.githubusercontent.com/mlcommons/tiny/4addd0fa08d216e20637637874e084895f289da4/"
          "benchmark/training/visual_wake_words/trained_models/vww_96_int8.tflite")
 MODEL_SHA = "597a384c8c2c8a1276f04702f25013b7838f2f814f1ca7c174d295b73e3d6b7b"
@@ -124,11 +124,9 @@ def revalidate(plan, manifest, runtime, output, data):
 
 def readme(budget, evaluation, metrics, predicted, stages):
     tiling = (f"The plan runs in {stages} stages so that each fits the {budget // 1024} KiB fast arena; the slow\n"
-              "arena holds the input image and the tensors passed between stages. Of the\n"
-              "fast budgets from 8 to 192 KiB compiled for this recipe, this one needs the\n"
-              "least fast plus slow RAM.\n\n" if stages > 1 else
-              f"The plan runs in one stage: the {budget // 1024} KiB fast arena holds all activations and\n"
-              "the slow arena holds the model input and output.\n\n")
+              "arena holds the input image and the tensors passed between stages.\n\n" if stages > 1 else
+              f"The plan runs in one stage: the {budget // 1024} KiB fast arena holds everything,\n"
+              "the model input and output included, and there is no slow arena.\n\n")
     return (
         "# Person detection (MobileNetV1 0.25, int8)\n\n"
         "The MLPerf Tiny visual wake words reference model, a MobileNetV1 with width\n"
@@ -153,9 +151,9 @@ def readme(budget, evaluation, metrics, predicted, stages):
         f"{evaluation['measured_slow_bytes']} bytes slow. Arena requirements\n"
         "exclude stack, runtime structures, and executor workspace. Tested on the\n"
         f"host with runtime {RUNTIME_VERSION}; no hardware latency measurements are claimed.\n"
-        "Runtime 0.11.1 or newer is required: older runtimes refuse the plan's\n"
-        "average-pool rounding attribute. Current constraints and validation history\n"
-        "are preserved in download.json when this artifact is downloaded.\n"
+        "Runtime 0.14.0 or newer is required: older runtimes refuse schema 12\n"
+        "plans. Current constraints and validation history are preserved in\n"
+        "download.json when this artifact is downloaded.\n"
     )
 
 
@@ -185,7 +183,7 @@ def build(args):
         run([python, "-c", "from tigris.cli import main; main()", "compile",
             output / "model.onnx", "-m", f"{budget}+8M", "-o", directory / "model.tgrs"])
         plan = read_binary_plan((directory / "model.tgrs").read_bytes())
-        if plan["version"] != 9 or plan["budget"] != budget:
+        if plan["version"] != 12 or plan["budget"] != budget:
             raise ValueError("unexpected compiled plan contract")
         interface = [[plan["tensors"][i]["name"] for i in plan[key]] for key in ("model_inputs", "model_outputs")]
         if interface != [["input"], ["output"]]:
@@ -217,12 +215,11 @@ def build(args):
         build_hash = hashlib.sha256((recipe_hash + "".join(recipe_files.values()) + digest(directory / "model.tgrs")
                                      + COMPILER + RUNTIME).encode()).hexdigest()[:16]
         metadata = {
-            "format_version": 1, "id": f"vww-mobilenetv1-s8-s9-{budget // 1024}k-{build_hash}",
-            "model": "vww-mobilenetv1", "category": "person-detection", "schema": 9,
+            "format_version": 1, "id": f"vww-mobilenetv1-s8-s12-{budget // 1024}k-{build_hash}",
+            "model": "vww-mobilenetv1", "category": "person-detection", "schema": 12,
             "quantization": "int8", "backends": ["reference"],
-            "runtime": {"min": "0.11.1", "max": None},
-            "compatibility_note": ("Schema 9 int8 plan with the average-pool rounding attribute, which runtimes "
-                                   "before 0.11.1 refuse; no known upper cutoff."),
+            "runtime": {"min": "0.14.0", "max": None},
+            "compatibility_note": "Schema 12 int8 plan, which runtimes before 0.14.0 refuse; no known upper cutoff.",
             "memory": {"fast_bytes": budget, "slow_bytes": evaluation["measured_slow_bytes"],
                        "flash_bytes": (directory / "model.tgrs").stat().st_size},
             "inputs": [{"name": "input", "shape": INPUT_SHAPE, "dtype": "float32"}],
