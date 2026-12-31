@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200112L /* posix_memalign */
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,9 +20,9 @@
 
 static int8_t input[MAX_INPUT_BYTES];
 static uint32_t input_bytes;
-static _Alignas(32) uint8_t fast[TIGRIS_CODEGEN_CORE_FAST_ARENA_BYTES];
-static _Alignas(32) uint8_t slow[SLOW_BYTES];
-static _Alignas(32) uint8_t workspace[TIGRIS_CODEGEN_EXECUTOR_WORKSPACE_BYTES];
+static uint8_t fast[TIGRIS_CODEGEN_CORE_FAST_ARENA_BYTES] __attribute__((aligned(32)));
+static uint8_t slow[SLOW_BYTES] __attribute__((aligned(32)));
+static uint8_t workspace[TIGRIS_CODEGEN_EXECUTOR_WORKSPACE_BYTES] __attribute__((aligned(32)));
 static void *tensors[TIGRIS_CODEGEN_TENSOR_CAPACITY];
 
 static void initialize(void *data, uint32_t size, uint16_t index, void *context)
@@ -44,8 +45,8 @@ int main(int argc, char **argv)
     long length = ftell(file);
     if (length <= 0 || (unsigned long)length > UINT32_MAX || fseek(file, 0, SEEK_SET) != 0)
         return 3;
-    void *bytes = aligned_alloc(32, ((size_t)length + 31u) & ~(size_t)31u);
-    if (!bytes || fread(bytes, 1, (size_t)length, file) != (size_t)length)
+    void *bytes = NULL;
+    if (posix_memalign(&bytes, 32, (size_t)length) != 0 || fread(bytes, 1, (size_t)length, file) != (size_t)length)
         return 4;
     fclose(file);
     tigris_plan_t plan;

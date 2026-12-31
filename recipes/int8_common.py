@@ -92,7 +92,7 @@ def runner(runtime, output, plan, generated, python=sys.executable):
     run([python, "-c", "from tigris.cli import main; main()", "codegen",
          plan, "--format", "core", "-o", generated / "model.c"])
     executable = generated / "run"
-    run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I", runtime / "include",
+    run(["cc", "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", "-I", runtime / "include",
          "-I", generated, ROOT / "recipes/int8_runner.c", generated / "model.c",
          output / "runtime/libtigris_runtime.a", "-lm", "-o", executable])
     return executable
